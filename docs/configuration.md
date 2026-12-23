@@ -19,6 +19,7 @@ Constructor options take precedence over Fable settings.
 | `CookieSecure` | -- | `false` | Set Secure flag on cookie (HTTPS only) |
 | `CookieSameSite` | `OratorAuthenticationCookieSameSite` | `'Lax'` | SameSite attribute on the session cookie: `'Lax'`, `'Strict'`, `'None'` (needs `CookieSecure: true`), or `false` to leave it off. See [SameSite](#samesite) |
 | `AllowCrossSiteDeauthenticate` | `OratorAuthenticationAllowCrossSiteDeauthenticate` | `false` | Let `Deauthenticate` sign the user out on a request the browser marks as cross-site. Off by default, so such a request gets a `403`. Only `true`, `'true'` or `'1'` turn it on; `'false'` and any other value leave it off. See [Cross-site sign-out](#cross-site-sign-out) |
+| `MaskSessionIDs` | `OratorAuthenticationMaskSessionIDs` | `false` | Log a label in place of each session ID. Only `true`, `'true'` or `'1'` turn it on. See [What gets logged](session-management.md#what-gets-logged) |
 | `DeniedPasswords` | `OratorAuthenticationDeniedPasswords` | `[]` | Array of passwords to reject immediately |
 
 ## SameSite

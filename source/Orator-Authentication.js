@@ -93,6 +93,20 @@ class OratorAuthentication extends libFableServiceProviderBase
 		}
 		this.allowCrossSiteDeauthenticate = tmpAllowCrossSiteDeauthenticateResult.Value;
 
+		// Session IDs in the log (default false = written out, as always). A
+		// session ID is a bearer credential, so a log others can read should not
+		// hold it; set true to log a label in its place (see _sessionLogText).
+		// Settings can arrive as text, so 'true' and '1' count as true.
+		let tmpMaskSessionIDs = (`MaskSessionIDs` in this.options) ? this.options.MaskSessionIDs
+			: `OratorAuthenticationMaskSessionIDs` in this.fable.settings ? this.fable.settings.OratorAuthenticationMaskSessionIDs
+			: false;
+		let tmpMaskSessionIDsResult = this._normalizeSwitch(tmpMaskSessionIDs, 'MaskSessionIDs', 'session IDs stay in the log');
+		if (tmpMaskSessionIDsResult.Warning)
+		{
+			this.log.warn(`OratorAuthentication: ${tmpMaskSessionIDsResult.Warning}`);
+		}
+		this.maskSessionIDs = tmpMaskSessionIDsResult.Value;
+
 		this.deniedPasswords = (`DeniedPasswords` in this.options) ? this.options.DeniedPasswords
 			: `OratorAuthenticationDeniedPasswords` in this.fable.settings ? this.fable.settings.OratorAuthenticationDeniedPasswords
 			: [];
@@ -339,6 +353,24 @@ class OratorAuthentication extends libFableServiceProviderBase
 	}
 
 	/**
+	 * The text to log for a session ID: the ID itself or, with MaskSessionIDs
+	 * on, a label that cannot be sent back as a cookie. The label is 'session#'
+	 * plus the first 8 hex characters of the SHA-256 of the ID, so it is the
+	 * same on every line about one session and an operator can still follow it.
+	 *
+	 * @param {string} pSessionID - The session ID
+	 * @returns {string} The ID, or a label such as 'session#3f9a0c1e'
+	 */
+	_sessionLogText(pSessionID)
+	{
+		if (!this.maskSessionIDs)
+		{
+			return pSessionID;
+		}
+		return `session#${libCrypto.createHash('sha256').update(String(pSessionID)).digest('hex').substring(0, 8)}`;
+	}
+
+	/**
 	 * Normalize a CookieSameSite setting into the attribute value to emit.
 	 * Pure (no logging, no instance state) so it can be unit tested; the
 	 * constructor logs any Warning it returns.
@@ -415,20 +447,33 @@ class OratorAuthentication extends libFableServiceProviderBase
 
 	/**
 	 * Normalize an AllowCrossSiteDeauthenticate setting. It fails closed: only
-	 * an unmistakable "on" turns the cross-site sign-out check off, because the
-	 * value often arrives as text (fable's ${ENV|default} settings templating
-	 * always produces a string, and !!'false' is true). Pure (no logging, no
-	 * instance state) so it can be unit tested; the constructor logs any
-	 * Warning it returns.
-	 *
-	 *   true | 1 | 'true' | '1' (any case, trimmed)        -> true
-	 *   false | 0 | undefined | null | 'false' | '0' | ''  -> false
-	 *   anything else                                     -> false plus a Warning
+	 * an unmistakable "on" turns the cross-site sign-out check off.
 	 *
 	 * @param {any} pValue - The configured AllowCrossSiteDeauthenticate value
 	 * @returns {{ Value: boolean, Warning: (string|null) }}
 	 */
 	_normalizeAllowCrossSiteDeauthenticate(pValue)
+	{
+		return this._normalizeSwitch(pValue, 'AllowCrossSiteDeauthenticate', 'cross-site sign-out stays refused');
+	}
+
+	/**
+	 * Normalize a setting that is off unless its value is an unmistakable "on".
+	 * The value often arrives as text (fable's ${ENV|default} settings
+	 * templating always produces a string, and !!'false' is true). Pure (no
+	 * logging, no instance state) so it can be unit tested; the constructor
+	 * logs any Warning it returns.
+	 *
+	 *   true | 1 | 'true' | '1' (any case, trimmed)        -> true
+	 *   false | 0 | undefined | null | 'false' | '0' | ''  -> false
+	 *   anything else                                     -> false plus a Warning
+	 *
+	 * @param {any} pValue - The configured value
+	 * @param {string} pOptionName - The option, for the Warning
+	 * @param {string} pConsequence - What off means, for the Warning
+	 * @returns {{ Value: boolean, Warning: (string|null) }}
+	 */
+	_normalizeSwitch(pValue, pOptionName, pConsequence)
 	{
 		if ((pValue === true) || (pValue === 1))
 		{
@@ -464,7 +509,7 @@ class OratorAuthentication extends libFableServiceProviderBase
 		return (
 			{
 				Value: false,
-				Warning: `AllowCrossSiteDeauthenticate value ${tmpShownValue} is not true or false; cross-site sign-out stays refused.`
+				Warning: `${pOptionName} value ${tmpShownValue} is not true or false; ${pConsequence}.`
 			});
 	}
 
@@ -693,7 +738,7 @@ class OratorAuthentication extends libFableServiceProviderBase
 				let tmpSession = this._createSession(pUserRecord);
 				this._setSessionCookie(pResponse, tmpSession.SessionID);
 
-				this.log.info(`User [${pUsername}] authenticated, session [${tmpSession.SessionID}].`);
+				this.log.info(`User [${pUsername}] authenticated, session [${this._sessionLogText(tmpSession.SessionID)}].`);
 				pResponse.send(
 				{
 					LoggedIn: true,
@@ -913,7 +958,7 @@ class OratorAuthentication extends libFableServiceProviderBase
 		if (tmpSession)
 		{
 			this._destroySession(tmpSession.SessionID);
-			this.log.info(`Session [${tmpSession.SessionID}] deauthenticated.`);
+			this.log.info(`Session [${this._sessionLogText(tmpSession.SessionID)}] deauthenticated.`);
 		}
 
 		this._clearSessionCookie(pResponse);
@@ -977,7 +1022,7 @@ class OratorAuthentication extends libFableServiceProviderBase
 				tmpSession.UserRecord = pNewUserRecord;
 				tmpSession.LastAccess = Date.now();
 
-				this.log.info(`OratorAuthentication: session [${tmpSession.SessionID}] switched context to [${tmpContextKey}].`);
+				this.log.info(`OratorAuthentication: session [${this._sessionLogText(tmpSession.SessionID)}] switched context to [${tmpContextKey}].`);
 				pResponse.send(
 				{
 					Switched: true,
@@ -1605,7 +1650,7 @@ class OratorAuthentication extends libFableServiceProviderBase
 							// Set the session cookie
 							this._setSessionCookie(pResponse, tmpSession.SessionID);
 
-							this.log.info(`OratorAuthentication: OAuth user [${pUserRecord.LoginID}] authenticated via [${pProviderName}], session [${tmpSession.SessionID}].`);
+							this.log.info(`OratorAuthentication: OAuth user [${pUserRecord.LoginID}] authenticated via [${pProviderName}], session [${this._sessionLogText(tmpSession.SessionID)}].`);
 
 							// Redirect to the stored returnTo (re-validated) if present, else the default post-login URL.
 							let tmpRedirectTo = this._safeReturnTo(tmpStoredState.ReturnTo) || this.oauthPostLoginRedirectURL;

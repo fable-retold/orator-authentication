@@ -149,3 +149,38 @@ The session store is an in-memory `Map`. This means:
 - **Single-Process** - Sessions are not shared across cluster workers or multiple instances
 
 For production deployments requiring session persistence or multi-instance sharing, implement a custom session store by replacing the internal `sessionStore` map or by using `getSessionForRequest()` as middleware in front of your own storage.
+
+## What Gets Logged
+
+Sign-in, OAuth sign-in, context switches and sign-out each log one line at info level, with the session ID. The two sign-in lines also hold the username (and the provider, for OAuth):
+
+```
+User [alice] authenticated, session [f47ac10b-58cc-4372-a567-0e02b2c3d479].
+OratorAuthentication: session [f47ac10b-58cc-4372-a567-0e02b2c3d479] switched context to [3].
+Session [f47ac10b-58cc-4372-a567-0e02b2c3d479] deauthenticated.
+```
+
+A session ID is a credential. Whoever reads one in the log can send it back as the session cookie and act as that user until the session ends, which with a persistent session store can be weeks later. The module does not log passwords or OAuth tokens itself. What an OAuth provider writes into an error is logged as it came.
+
+Set `MaskSessionIDs` to log a label instead:
+
+```javascript
+tmpFable.serviceManager.instantiateServiceProvider('OratorAuthentication', { MaskSessionIDs: true });
+
+// Or in the fable settings
+let tmpFable = new libFable({ OratorAuthenticationMaskSessionIDs: true });
+```
+
+```
+User [alice] authenticated, session [session#8f400c25].
+OratorAuthentication: session [session#8f400c25] switched context to [3].
+Session [session#8f400c25] deauthenticated.
+```
+
+The label is `session#` plus the first 8 hex characters of the SHA-256 of the session ID. It is the same on every line about one session, so you can follow a session through the log, and you can work it out from an ID you hold to find that session's lines. It cannot be turned back into the ID.
+
+Only `true`, `'true'` or `'1'` turn it on. Any other value but `false`, `'false'`, `'0'` or nothing logs a warning and leaves the IDs in.
+
+The option covers the lines this module writes. `meadow-endpoints` puts the session ID into the data of each request it logs, and `meadow` into the data of a query that fails, and this option does not change that. To keep it out of those lines too, set a function on the log, which gets the data of every line: `tmpFable.log.setDatumDecorator((pDatum) => ...)`.
+
+It is off by default, so that a log you already search by session ID stays as it is. Turn it on wherever others can read the log, or where it is kept longer than a session lives.
