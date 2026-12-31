@@ -57,6 +57,7 @@ The TTL is checked against `CreatedAt`, not `LastAccess`. This means a session w
 | `CookiePath` | `'/'` | Path scope for the cookie |
 | `CookieHttpOnly` | `true` | Prevent JavaScript access to the cookie |
 | `CookieSecure` | `false` | Only send cookie over HTTPS |
+| `CookieMaxAge` | `false` | How long the browser keeps the cookie, in milliseconds. By default until it is closed |
 | `CookieSameSite` | `'Lax'` | SameSite attribute: `'Lax'`, `'Strict'`, `'None'` (needs `CookieSecure: true`), or `false` to leave it off |
 
 ```javascript
@@ -83,6 +84,33 @@ SessionID=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=La
 ```
 
 `SameSite=Lax` keeps a cross-site form POST from carrying the session in any browser. It does not protect state-changing `GET` routes, and it does not prevent login CSRF. On its own it would not stop another site from signing the user out through `/1.0/Deauthenticate` either (a cross-site `GET` carries the cookie, and the clearing cookie needs no incoming cookie), so `Deauthenticate` refuses a request the browser marks as cross-site with a `403`, without destroying the session or clearing the cookie. That check covers `Deauthenticate` only: another site can still replace the session cookie through login CSRF, which also signs the user out of their own account. See [Configuration: SameSite](configuration.md#samesite) for what each value does and [Configuration: Cross-site sign-out](configuration.md#cross-site-sign-out) for how a request is judged and how to turn the check off.
+
+## Staying Signed In
+
+By default a sign-in ends 24 hours after it was made, when the server restarts, and when the browser is closed. For people who should stay signed in, change all three:
+
+```javascript
+tmpFable.serviceManager.instantiateServiceProvider('OratorAuthentication',
+	{
+		SessionTTL: 30 * 24 * 60 * 60 * 1000,   // 30 days ...
+		SlidingSession: true,                    // ... from the last visit, and not from the sign-in
+		CookieMaxAge: 400 * 24 * 60 * 60 * 1000  // the browser keeps the cookie for 400 days, also when it is closed
+	});
+```
+
+For the restart, give the module a session store that keeps the sessions (see [Session Store Notes](#session-store-notes)).
+
+`CookieMaxAge` adds `Max-Age` to the session cookie:
+
+```
+SessionID=f47ac10b-58cc-4372-a567-0e02b2c3d479; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax
+```
+
+- The option is in milliseconds, like `SessionTTL`. The attribute is in seconds.
+- The browser counts from the sign-in, and a later visit does not send the cookie again. So with a sliding session, make it much longer than `SessionTTL`. Browsers keep a cookie for 400 days at most.
+- It does not make a session last longer. When the session has ended, the cookie is worth nothing.
+- On a computer that several people use, closing the browser no longer signs anybody out. They have to sign out themselves.
+- Less than 1000, or something that is no number, logs a warning, and the cookie lasts until the browser is closed.
 
 ## Accessing Sessions Programmatically
 

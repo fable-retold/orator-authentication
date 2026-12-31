@@ -1,6 +1,6 @@
 {
 	"name": "orator-authentication",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"description": "Orator server-side session authentication (cookie or bearer token) with pluggable authenticators and optional OAuth/OIDC support.",
 	"main": "source/Orator-Authentication.js",
 	"scripts": {

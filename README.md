@@ -126,6 +126,7 @@ Then direct users to `/1.0/OAuth/Begin/google` to start the login flow.
 | `CookieName` | `'SessionID'` | Name of the session cookie |
 | `CookieHttpOnly` | `true` | HttpOnly flag on cookie |
 | `CookieSecure` | `false` | Secure flag on cookie (HTTPS only) |
+| `CookieMaxAge` | `false` | How long the browser keeps the cookie, in ms. By default until it is closed. See [Staying Signed In](docs/session-management.md#staying-signed-in) |
 | `CookieSameSite` | `'Lax'` | SameSite attribute: `'Lax'`, `'Strict'`, `'None'` (needs `CookieSecure`), or `false` to omit |
 | `AllowCrossSiteDeauthenticate` | `false` | Let `Deauthenticate` sign the user out on a request the browser marks as cross-site (otherwise refused with a 403). Only `true`, `'true'` or `'1'` turn it on |
 | `MaskSessionIDs` | `false` | Log a label in place of each session ID, which anyone who reads the log could otherwise use to act as that user. See [What Gets Logged](docs/session-management.md#what-gets-logged) |

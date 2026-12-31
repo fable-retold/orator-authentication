@@ -61,6 +61,21 @@ class OratorAuthentication extends libFableServiceProviderBase
 		this.cookieSecure = (`CookieSecure` in this.options) ? this.options.CookieSecure
 			: false;
 
+		// How long the browser keeps the session cookie, in milliseconds like
+		// SessionTTL (default false = until the browser is closed, as always).
+		// With it, somebody who closes the browser is still signed in when they
+		// open it again. It is the browser's side only: when the session ends is
+		// still up to SessionTTL.
+		let tmpCookieMaxAge = (`CookieMaxAge` in this.options) ? this.options.CookieMaxAge
+			: `OratorAuthenticationCookieMaxAge` in this.fable.settings ? this.fable.settings.OratorAuthenticationCookieMaxAge
+			: false;
+		let tmpCookieMaxAgeResult = this._normalizeCookieMaxAge(tmpCookieMaxAge);
+		if (tmpCookieMaxAgeResult.Warning)
+		{
+			this.log.warn(`OratorAuthentication: ${tmpCookieMaxAgeResult.Warning}`);
+		}
+		this.cookieMaxAge = tmpCookieMaxAgeResult.Value;
+
 		// SameSite attribute on the session cookie (default 'Lax'). Lax keeps a
 		// cross-site form POST from carrying the session in every browser. Accepts
 		// 'Strict' | 'Lax' | 'None' (any case), or false to omit the attribute
@@ -371,6 +386,40 @@ class OratorAuthentication extends libFableServiceProviderBase
 	}
 
 	/**
+	 * Normalize a CookieMaxAge setting. Settings can arrive as text, so a number
+	 * in a string counts. Less than a second would delete the cookie at once,
+	 * and nobody could sign in, so it is not taken. Pure (no logging, no
+	 * instance state) so it can be unit tested; the constructor logs any
+	 * Warning it returns.
+	 *
+	 *   a number of milliseconds, 1000 or more             -> that number
+	 *   false | 0 | undefined | null | 'false' | '0' | ''  -> false (until the browser is closed)
+	 *   anything else                                     -> false plus a Warning
+	 *
+	 * @param {any} pValue - The configured CookieMaxAge value
+	 * @returns {{ Value: (number|false), Warning: (string|null) }}
+	 */
+	_normalizeCookieMaxAge(pValue)
+	{
+		let tmpText = (typeof pValue === 'string') ? pValue.trim() : pValue;
+		if (!tmpText || (tmpText === '0') || (String(tmpText).toLowerCase() === 'false'))
+		{
+			return { Value: false, Warning: null };
+		}
+
+		let tmpNumber = ((typeof tmpText === 'number') || (typeof tmpText === 'string')) ? Number(tmpText) : NaN;
+		if (Number.isFinite(tmpNumber) && (tmpNumber >= 1000))
+		{
+			return { Value: tmpNumber, Warning: null };
+		}
+		return (
+			{
+				Value: false,
+				Warning: 'CookieMaxAge has to be a number of milliseconds, 1000 or more; the cookie lasts until the browser is closed.'
+			});
+	}
+
+	/**
 	 * Normalize a CookieSameSite setting into the attribute value to emit.
 	 * Pure (no logging, no instance state) so it can be unit tested; the
 	 * constructor logs any Warning it returns.
@@ -516,7 +565,7 @@ class OratorAuthentication extends libFableServiceProviderBase
 	/**
 	 * Build the attribute tail shared by the session cookie and its clearing
 	 * cookie, so the two can never drift apart. Order: Path, Expires (clear
-	 * only), HttpOnly, Secure, SameSite.
+	 * only) or Max-Age (set only, with CookieMaxAge), HttpOnly, Secure, SameSite.
 	 *
 	 * @param {boolean} pExpire - True to add the epoch Expires (clears the cookie)
 	 * @returns {string} e.g. '; Path=/; HttpOnly; SameSite=Lax'
@@ -528,6 +577,11 @@ class OratorAuthentication extends libFableServiceProviderBase
 		if (pExpire)
 		{
 			tmpAttributes += '; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
+		}
+		else if (this.cookieMaxAge)
+		{
+			// The attribute counts in seconds.
+			tmpAttributes += `; Max-Age=${Math.floor(this.cookieMaxAge / 1000)}`;
 		}
 		if (this.cookieHttpOnly)
 		{
