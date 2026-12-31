@@ -144,7 +144,7 @@ class OratorAuthentication extends libFableServiceProviderBase
 		// A null record means "not permitted" and the session is left unchanged.
 		this._sessionContextResolver = null;
 
-		// --- In-memory session store ---
+		// --- Session store: in memory unless setSessionStore() replaces it ---
 		this.sessionStore = new Map();
 
 		// --- OAuth Configuration ---
@@ -276,6 +276,35 @@ class OratorAuthentication extends libFableServiceProviderBase
 			return false;
 		}
 		this._sessionContextResolver = fResolverFunction;
+		return true;
+	}
+
+	/**
+	 * Keep sessions somewhere other than the in-memory Map, such as
+	 * orator-session-store. Call it before the server listens: sessions already
+	 * in the Map are not moved.
+	 *
+	 * The store answers like a Map, synchronously and from memory:
+	 * get(pSessionID), set(pSessionID, pSession) and delete(pSessionID). get()
+	 * returns the session itself, not a copy, because LastAccess and a context
+	 * switch change it in place. A store that saves sessions elsewhere can also
+	 * have confirmDelete(pSessionID, fCallback), called right after delete().
+	 * Deauthenticate then waits for its callback, (pError), before it answers,
+	 * so the store has to call it in every case. Such a store is told about every
+	 * sign-out that has a session cookie, also when get() did not find it: the
+	 * session may be saved and not loaded yet.
+	 *
+	 * @param {object} pSessionStore - The store
+	 * @returns {boolean} Whether the store was taken
+	 */
+	setSessionStore(pSessionStore)
+	{
+		if (!pSessionStore || ['get', 'set', 'delete'].some((pMethod) => typeof pSessionStore[pMethod] !== 'function'))
+		{
+			this.log.error('OratorAuthentication.setSessionStore(): the store must have get, set and delete.');
+			return false;
+		}
+		this.sessionStore = pSessionStore;
 		return true;
 	}
 
@@ -985,6 +1014,12 @@ class OratorAuthentication extends libFableServiceProviderBase
 	 * refused with a 403 unless allowCrossSiteDeauthenticate is set: no session
 	 * is destroyed and no clearing cookie is sent.
 	 *
+	 * With a session store that has confirmDelete (see setSessionStore), the answer
+	 * waits for it, also when the store does not hold the session: it may be saved
+	 * and not loaded yet, or be on its way out from a click just before. If the
+	 * store reports an error the user is still signed out here, so the answer is the
+	 * same and the error is logged.
+	 *
 	 * @param {object} pRequest - The HTTP request object
 	 * @param {object} pResponse - The HTTP response object
 	 * @param {Function} fNext - The next middleware function
@@ -1007,17 +1042,43 @@ class OratorAuthentication extends libFableServiceProviderBase
 			return fNext();
 		}
 
-		let tmpSession = this.getSessionForRequest(pRequest);
+		let tmpAnswered = false;
+		let fAnswer = (pError) =>
+		{
+			// A store that gives up waiting can still call back when its write lands.
+			if (tmpAnswered)
+			{
+				return;
+			}
+			tmpAnswered = true;
+			if (pError)
+			{
+				this.log.warn(`OratorAuthentication: a sign-out was answered before the session store confirmed it (${pError.message || pError}).`);
+			}
+			this._clearSessionCookie(pResponse);
+			pResponse.send({ LoggedIn: false });
+			return fNext();
+		};
 
+		let tmpConfirms = (typeof this.sessionStore.confirmDelete === 'function');
+		let tmpSession = this.getSessionForRequest(pRequest);
+		let tmpCookieID = (tmpConfirms && pRequest && pRequest.headers) ? this._parseCookies(pRequest.headers.cookie)[this.cookieName] : null;
+		// A bearer token's session is not in the store. With a cookie as well, the cookie's session is the one to end.
+		let tmpSessionID = (tmpSession && !(tmpSession.ViaToken && tmpCookieID)) ? tmpSession.SessionID : tmpCookieID;
+
+		if (tmpSessionID)
+		{
+			this._destroySession(tmpSessionID);
+		}
 		if (tmpSession)
 		{
-			this._destroySession(tmpSession.SessionID);
 			this.log.info(`Session [${this._sessionLogText(tmpSession.SessionID)}] deauthenticated.`);
 		}
-
-		this._clearSessionCookie(pResponse);
-		pResponse.send({ LoggedIn: false });
-		return fNext();
+		if (tmpSessionID && tmpConfirms)
+		{
+			return this.sessionStore.confirmDelete(tmpSessionID, fAnswer);
+		}
+		return fAnswer();
 	}
 
 	/**

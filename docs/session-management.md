@@ -169,14 +169,14 @@ tmpFable.Orator.serviceServer.get('/api/my-emails',
 
 ## Session Store Notes
 
-The session store is an in-memory `Map`. This means:
+By default the session store is an in-memory `Map`. This means:
 
 - **Fast** - No external dependencies, O(1) lookups
 - **Simple** - No configuration, no connection strings
 - **Ephemeral** - Sessions are lost when the process restarts
 - **Single-Process** - Sessions are not shared across cluster workers or multiple instances
 
-For production deployments requiring session persistence or multi-instance sharing, implement a custom session store by replacing the internal `sessionStore` map or by using `getSessionForRequest()` as middleware in front of your own storage.
+To keep sessions through a restart, give it another store with [`setSessionStore()`](api-setSessionStore.md). [orator-session-store](https://github.com/fable-retold/orator-session-store) keeps them in PostgreSQL and still reads from memory. It is for one process: sharing sessions between several needs a store of your own, or `getSessionForRequest()` as middleware in front of your own storage.
 
 ## What Gets Logged
 

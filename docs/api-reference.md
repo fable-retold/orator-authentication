@@ -25,6 +25,7 @@ After instantiation, access it as `tmpFable.OratorAuthentication`.
 |--------|-------------|---------|
 | [`connectRoutes()`](api-connectRoutes.md) | Register all authentication routes on the Orator service server | [Details](api-connectRoutes.md) |
 | [`setAuthenticator(fn)`](api-setAuthenticator.md) | Replace the username/password authenticator function | [Details](api-setAuthenticator.md) |
+| [`setSessionStore(store)`](api-setSessionStore.md) | Keep sessions in a store other than the in-memory Map | [Details](api-setSessionStore.md) |
 | [`getSessionForRequest(request)`](api-getSessionForRequest.md) | Look up the authenticated session from a request's cookie | [Details](api-getSessionForRequest.md) |
 
 ### OAuth / OIDC
